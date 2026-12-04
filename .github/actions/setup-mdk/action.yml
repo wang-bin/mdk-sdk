@@ -1,0 +1,81 @@
+name: Setup MDK build environment
+description: Checkout mdk source, restore dependency/sysroot caches, and run ci-before-build.sh
+
+inputs:
+  clone-pat:
+    description: PAT for cloning private mdk repository
+    required: true
+  submodules:
+    description: Submodules checkout mode
+    required: false
+    default: 'recursive'
+  dep-cache-key:
+    description: Cache key for external dependencies (empty to skip)
+    required: false
+    default: ''
+  dep-cache-path:
+    description: Cache path for external dependencies
+    required: false
+    default: './mdk/external'
+  sysroot-cache-path:
+    description: Cache path for sysroot (empty to skip)
+    required: false
+    default: ''
+  sysroot-cache-key:
+    description: Cache key for sysroot
+    required: false
+    default: ''
+  sysroot-cache-hit:
+    description: Override SYSROOT_CACHE_HIT when sysroot cache step is skipped
+    required: false
+    default: ''
+  run-before-build:
+    description: Whether to run ../ci-before-build.sh
+    required: false
+    default: 'true'
+
+outputs:
+  external-dep-cache-hit:
+    description: Whether external dependency cache hit
+    value: ${{ steps.external-dep-cache.outputs.cache-hit }}
+  sysroot-cache-hit:
+    description: Whether sysroot cache hit
+    value: ${{ steps.sysroot-cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout source
+      uses: actions/checkout@v6
+      with:
+        repository: ${{ github.repository_owner }}/mdk
+        path: mdk
+        ref: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.ref || 'master' }}
+        fetch-depth: 1
+        token: ${{ inputs.clone-pat }}
+        submodules: ${{ inputs.submodules }}
+
+    - name: Restore External Dep cache
+      if: ${{ inputs.dep-cache-key != '' }}
+      id: external-dep-cache
+      uses: actions/cache@v5
+      with:
+        path: ${{ inputs.dep-cache-path }}
+        key: ${{ inputs.dep-cache-key }}
+
+    - name: Restore sysroot cache
+      if: ${{ inputs.sysroot-cache-path != '' }}
+      id: sysroot-cache
+      uses: actions/cache@v5
+      with:
+        path: ${{ inputs.sysroot-cache-path }}
+        key: ${{ inputs.sysroot-cache-key }}
+
+    - name: Create Build Environment
+      if: ${{ inputs.run-before-build == 'true' }}
+      shell: bash
+      env:
+        SYSROOT_CACHE_HIT: ${{ inputs.sysroot-cache-hit != '' && inputs.sysroot-cache-hit || steps.sysroot-cache.outputs.cache-hit }}
+        EXTERNAL_DEP_CACHE_HIT: ${{ steps.external-dep-cache.outputs.cache-hit }}
+      working-directory: mdk
+      run: ../ci-before-build.sh

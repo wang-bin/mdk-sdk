@@ -1,0 +1,60 @@
+name: Build and archive MDK SDK
+description: Configure, build, package, and upload MDK SDK artifact
+
+inputs:
+  preset:
+    description: CMake preset name
+    required: true
+  install-prefix:
+    description: CMAKE_INSTALL_PREFIX value
+    required: true
+  archive-glob:
+    description: Glob pattern of produced archive in mdk/
+    required: true
+  archive-dest:
+    description: Destination path relative to mdk/ for mv
+    required: true
+  artifact-name:
+    description: GitHub Actions artifact name
+    required: true
+  artifact-path:
+    description: GitHub Actions artifact path (workspace-relative)
+    required: true
+  pre-configure:
+    description: Optional bash commands to run before cmake configure
+    required: false
+    default: ''
+  post-after-build:
+    description: Optional bash commands to run after ../ci-after-build.sh and before mv
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Configure
+      shell: bash
+      working-directory: mdk
+      run: |
+        ${{ inputs.pre-configure }}
+        cmake --preset=${{ inputs.preset }} -DCMAKE_INSTALL_PREFIX=${{ inputs.install-prefix }}
+
+    - name: Build
+      shell: bash
+      working-directory: mdk
+      run: cmake --build --preset=${{ inputs.preset }} --parallel
+
+    - name: Make SDK
+      shell: bash
+      working-directory: mdk
+      run: |
+        ${{ inputs.pre-configure }}
+        ../ci-after-build.sh
+        ${{ inputs.post-after-build }}
+        mv ${{ inputs.archive-glob }} ${{ inputs.archive-dest }}
+
+    - name: Archive SDK
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.artifact-path }}

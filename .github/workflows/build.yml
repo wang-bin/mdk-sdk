@@ -14,7 +14,7 @@ env:
   NINJA_STATUS: '[%f/%t %e %r]'
   SF_PW: ${{ secrets.SF_PW }}
   SF_USER: ${{ secrets.SF_USER }}
-  SF_UPLOAD: ${{ github.event_name != 'repository_dispatch' ||  github.event.client_payload.ref == 'master' }}
+  SF_UPLOAD: ${{ github.event_name != 'repository_dispatch' || github.event.client_payload.ref == 'master' }}
   NVJP2K_SDK_PW: ${{ secrets.NVJP2K_SDK_PW }}
   CUDA_SDK_PW: ${{ secrets.CUDA_SDK_PW }}
   CUDA_SDK_DIR: ${{ github.workspace }}/cuda
@@ -25,8 +25,7 @@ env:
 
 jobs:
   macOS:
-    # See: https://docs.github.com/en/actions/configuring-and-managing-workflows/configuring-a-workflow#configuring-a-build-matrix
-    runs-on: macos-26 # 15. 1 xcode per image
+    runs-on: macos-26
     env:
       TARGET_OS: 'macOS'
       TARGET_ARCH: ${{ matrix.arch }}
@@ -38,59 +37,24 @@ jobs:
         arch: [x86_64, arm64] # different minos
     steps:
     - uses: actions/checkout@v6
-    - name: Checkout source
-      uses: actions/checkout@v6
-      with:
-        repository: ${{ github.repository_owner }}/mdk
-        path: mdk
-        ref: ${{ github.event_name == 'repository_dispatch' &&  github.event.client_payload.ref || 'master' }} # https://docs.github.com/en/webhooks/webhook-events-and-payloads#repository_dispatch
-        fetch-depth: 1
-        token: ${{ secrets.CLONE_PAT }}
-        submodules: 'recursive'
     - name: Setup Xcode
       run: sudo xcode-select -s /Applications/Xcode_${{ vars.XCODE }}.app
-    - name: 'Restore External Dep cache'
-      id: external-dep-cache
-      uses: actions/cache@v5
+    - uses: ./.github/actions/setup-mdk
       with:
-        path: |
+        clone-pat: ${{ secrets.CLONE_PAT }}
+        dep-cache-key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
+        dep-cache-path: |
           ./mdk/external
           !./mdk/external/lib/macOS/libvulkan.tbd
           !./mdk/external/lib/libdav1d.tbd
-        key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
-# why may failed to cache/restore /usr/local/bin/sshpass?
-# no build cache because build dir content changes but key should not, then no cache save.
-    - name: Create Build Environment
-      shell: bash
-      env:
-        EXTERNAL_DEP_CACHE_HIT: ${{ steps.external-dep-cache.outputs.cache-hit }}
-      working-directory: mdk
-      run: ../ci-before-build.sh
-
-    - name: Configure CMake
-      shell: bash
-      working-directory: mdk
-      run: cmake --preset=${{ env.TARGET_OS }}-${{ matrix.arch }}  -DCMAKE_INSTALL_PREFIX=$PWD/mdk-sdk
-    - name: Build
-      shell: bash
-      working-directory: mdk
-      run: cmake --build --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} --parallel
-    - name: Make SDK
-      shell: bash
-      working-directory: mdk
-      run: |
-        ../ci-after-build.sh
-        mv mdk-sdk*.tar.xz ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.tar.xz
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
+    - uses: ./.github/actions/build-mdk
       with:
-        name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch}}-${{ matrix.config }}
-        path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch}}.tar.xz
-    - name: Upload to SourceForge
-      if: ${{ matrix.config == 'RelWithDebInfo' && matrix.arch == 'x86_64' && env.SF_UPLOAD == 'true' }}
-      shell: bash
-      run: |
-        sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-sdk-${TARGET_OS}-${{ matrix.arch }}.tar.xz ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
+        preset: ${{ env.TARGET_OS }}-${{ matrix.arch }}
+        install-prefix: $PWD/mdk-sdk
+        archive-glob: mdk-sdk*.tar.xz
+        archive-dest: ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.tar.xz
+        artifact-name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
+        artifact-path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.tar.xz
 
   iOS:
     runs-on: macos-26
@@ -108,63 +72,24 @@ jobs:
             simulator: Simulator
     steps:
     - uses: actions/checkout@v6
-    - name: Checkout source
-      uses: actions/checkout@v6
-      with:
-        repository: ${{ github.repository_owner }}/mdk
-        path: mdk
-        ref: ${{ github.event_name == 'repository_dispatch' &&  github.event.client_payload.ref || 'master' }}
-        fetch-depth: 1
-        token: ${{ secrets.CLONE_PAT }}
-        submodules: 'recursive'
     - name: Setup Xcode
       run: sudo xcode-select -s /Applications/Xcode_${{ vars.XCODE }}.app
-    - name: 'Restore External Dep cache'
-      id: external-dep-cache
-      uses: actions/cache@v5
+    - uses: ./.github/actions/setup-mdk
       with:
-        path: |
+        clone-pat: ${{ secrets.CLONE_PAT }}
+        dep-cache-key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
+        dep-cache-path: |
           ./mdk/external
           !./mdk/external/lib/macOS/libvulkan.tbd
           !./mdk/external/lib/libdav1d.tbd
-        key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
-# why may failed to cache/restore /usr/local/bin/sshpass?
-# no build cache because build dir content changes but key should not, then no cache save.
-    - name: Create Build Environment
-      shell: bash
-      env:
-        EXTERNAL_DEP_CACHE_HIT: ${{ steps.external-dep-cache.outputs.cache-hit }}
-      working-directory: mdk
-      run: ../ci-before-build.sh
-    - name: Configure CMake
-      shell: bash
-      working-directory: mdk
-      run: |
-        preset="${{ matrix.os }}"
-        if [ "${{ matrix.simulator }}" = "Simulator" ]; then
-          preset="${{ matrix.os }}-${{ matrix.simulator }}"
-        fi
-        cmake --preset=$preset -DCMAKE_INSTALL_PREFIX=$PWD/mdk-sdk
-    - name: Build
-      shell: bash
-      working-directory: mdk
-      run: |
-        preset="${{ matrix.os }}"
-        if [ "${{ matrix.simulator }}" = "Simulator" ]; then
-          preset="${{ matrix.os }}-${{ matrix.simulator }}"
-        fi
-        cmake --build --preset=$preset --parallel
-    - name: Make SDK
-      shell: bash
-      working-directory: mdk
-      run: |
-        ../ci-after-build.sh
-        mv mdk-sdk*.tar.xz ..
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
+    - uses: ./.github/actions/build-mdk
       with:
-        name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.config }}
-        path: mdk-sdk-${{ env.TARGET_OS }}.tar.xz
+        preset: ${{ matrix.simulator != '' && format('{0}-{1}', matrix.os, matrix.simulator) || matrix.os }}
+        install-prefix: $PWD/mdk-sdk
+        archive-glob: mdk-sdk*.tar.xz
+        archive-dest: ..
+        artifact-name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.config }}
+        artifact-path: mdk-sdk-${{ env.TARGET_OS }}.tar.xz
     - name: Upload to SourceForge
       if: ${{ env.SF_UPLOAD == 'true' && matrix.os == 'macCatalyst' }}
       shell: bash
@@ -177,49 +102,18 @@ jobs:
     - name: Setup Xcode
       run: sudo xcode-select -s /Applications/Xcode_${{ vars.XCODE }}.app
     - uses: actions/checkout@v6
-    - name: Download macOS x64 sdk
+    - name: Download Apple platform SDKs
       uses: actions/download-artifact@v8
       with:
-        name: mdk-sdk-macOS-x86_64-MinSizeRel
-    - name: Download macOS arm64 sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-macOS-arm64-MinSizeRel
-    - name: Download iOS sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-iOS-MinSizeRel
-    - name: Download iOSSimulator sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-iOSSimulator-MinSizeRel
-    - name: Download tvOS sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-tvOS-MinSizeRel
-    - name: Download tvOSSimulator sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-tvOSSimulator-MinSizeRel
-    - name: Download visionOS sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-visionOS-MinSizeRel
-    - name: Download visionOSSimulator sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-visionOSSimulator-MinSizeRel
-    - name: Download macCatalyst sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-macCatalyst-MinSizeRel
+        pattern: mdk-sdk-{macOS,macCatalyst,iOS,tvOS,visionOS}*-MinSizeRel
+        merge-multiple: true
     - name: Install tools
       shell: bash
       run: brew install sshpass
     - name: make XCFramework and SDK
       shell: bash
       run: |
-        mkdir -p macOS  mdk-sdk/{Frameworks,include,lib}
+        mkdir -p macOS mdk-sdk/{Frameworks,include,lib}
         for os in macOS-x86_64 macOS-arm64 iOS iOSSimulator tvOS tvOSSimulator visionOS visionOSSimulator macCatalyst; do
           mkdir -p ${os}
           tar Jxf mdk-sdk-${os}.tar.xz -C ${os}
@@ -228,33 +122,28 @@ jobs:
         cp -af macOS-$(uname -m)/mdk-sdk macOS/ # libffmpeg is already fat
         lipo -create macOS-{arm,x86_}64/mdk-sdk/lib/mdk.framework/mdk -output macOS/mdk-sdk/lib/mdk.framework/Versions/Current/mdk
         lipo -create macOS-{arm,x86_}64/mdk-sdk/lib/mdk.framework.dSYM/Contents/Resources/DWARF/mdk -output macOS/mdk-sdk/lib/mdk.framework.dSYM/Contents/Resources/DWARF/mdk
-        if [ -f macOS-arm64/mdk-sdk/lib/mdk.framework/Versions/Current/libmdk-braw.dylib -a -f macOS-x86_64/mdk-sdk/lib/mdk.framework/Versions/Current/libmdk-braw.dylib ]; then
-          lipo -create macOS-{arm,x86_}64/mdk-sdk/lib/mdk.framework/Versions/Current/libmdk-braw.dylib -output macOS/mdk-sdk/lib/mdk.framework/Versions/Current/libmdk-braw.dylib
-        fi
-        if [ -f macOS-arm64/mdk-sdk/lib/mdk.framework/Versions/Current/libmdk-r3d.dylib -a -f macOS-x86_64/mdk-sdk/lib/mdk.framework/Versions/Current/libmdk-r3d.dylib ]; then
-          lipo -create macOS-{arm,x86_}64/mdk-sdk/lib/mdk.framework/Versions/Current/libmdk-r3d.dylib -output macOS/mdk-sdk/lib/mdk.framework/Versions/Current/libmdk-r3d.dylib
-        fi
-        for b in `ls macOS-arm64/mdk-sdk/bin`; do # exes exist in both archs
+        for dylib in libmdk-braw.dylib libmdk-r3d.dylib; do
+          if [ -f macOS-arm64/mdk-sdk/lib/mdk.framework/Versions/Current/$dylib -a -f macOS-x86_64/mdk-sdk/lib/mdk.framework/Versions/Current/$dylib ]; then
+            lipo -create macOS-{arm,x86_}64/mdk-sdk/lib/mdk.framework/Versions/Current/$dylib -output macOS/mdk-sdk/lib/mdk.framework/Versions/Current/$dylib
+          fi
+        done
+        for b in $(ls macOS-arm64/mdk-sdk/bin); do # exes exist in both archs
           if [ -f macOS-x86_64/mdk-sdk/bin/$b ]; then
             lipo -create macOS-{arm,x86_}64/mdk-sdk/bin/$b -output macOS/mdk-sdk/bin/$b
           fi
         done
-        codesign --force  --sign - --deep --timestamp macOS/mdk-sdk/lib/mdk.framework
-
-        libffmpeg=$(find macCatalyst/mdk-sdk/lib/mdk.framework -name "libffmpeg*.dylib")
-        # xcrun bitcode_strip -r $libffmpeg -o $libffmpeg
-        # xcrun bitcode_strip -r macCatalyst/mdk-sdk/lib/mdk.framework/mdk -o macCatalyst/mdk-sdk/lib/mdk.framework/Versions/Current/mdk
+        codesign --force --sign - --deep --timestamp macOS/mdk-sdk/lib/mdk.framework
 
         cp -af macOS/mdk-sdk/README.md mdk-sdk/README-macOS.md
         cp -af macOS/mdk-sdk/lib/cmake mdk-sdk/lib/
         cp -af iOS/mdk-sdk/README.md mdk-sdk/README-iOS.md
         # https://developer.apple.com/forums/thread/655768 (error: the path does not point to a valid debug symbols file: macOS/mdk-sdk/lib/mdk.framework.dSYM)
-        xcodebuild -create-xcframework -framework macOS/mdk-sdk/lib/mdk.framework -debug-symbols $PWD/macOS/mdk-sdk/lib/mdk.framework.dSYM -framework iOS/mdk-sdk/lib/mdk.framework -debug-symbols $PWD/iOS/mdk-sdk/lib/mdk.framework.dSYM -framework iOSSimulator/mdk-sdk/lib/mdk.framework  -framework tvOS/mdk-sdk/lib/mdk.framework -framework tvOSSimulator/mdk-sdk/lib/mdk.framework -framework visionOS/mdk-sdk/lib/mdk.framework -framework visionOSSimulator/mdk-sdk/lib/mdk.framework -framework macCatalyst/mdk-sdk/lib/mdk.framework -output mdk-sdk/lib/mdk.xcframework
-        mdkfw=`find mdk-sdk/lib/mdk.xcframework -name "macos-*" -depth 1`
+        xcodebuild -create-xcframework -framework macOS/mdk-sdk/lib/mdk.framework -debug-symbols $PWD/macOS/mdk-sdk/lib/mdk.framework.dSYM -framework iOS/mdk-sdk/lib/mdk.framework -debug-symbols $PWD/iOS/mdk-sdk/lib/mdk.framework.dSYM -framework iOSSimulator/mdk-sdk/lib/mdk.framework -framework tvOS/mdk-sdk/lib/mdk.framework -framework tvOSSimulator/mdk-sdk/lib/mdk.framework -framework visionOS/mdk-sdk/lib/mdk.framework -framework visionOSSimulator/mdk-sdk/lib/mdk.framework -framework macCatalyst/mdk-sdk/lib/mdk.framework -output mdk-sdk/lib/mdk.xcframework
+        mdkfw=$(find mdk-sdk/lib/mdk.xcframework -name "macos-*" -depth 1)
         # ensure bin/* can Find mdk and ffmpeg
         ln -sf ${mdkfw/mdk-sdk/..}/mdk.framework mdk-sdk/Frameworks
         ln -sf ../Frameworks/mdk.framework/Headers mdk-sdk/include/mdk
-        codesign --force  --sign - --deep --timestamp mdk-sdk/lib/mdk.xcframework
+        codesign --force --sign - --deep --timestamp mdk-sdk/lib/mdk.xcframework
         # pod requires a file in tarball
         gtar Jcvf mdk-sdk-apple.tar.xz mdk-sdk README.md
         gtar Jcvf mdk-sdk-macOS.tar.xz -C macOS .
@@ -300,9 +189,7 @@ jobs:
     - name: Upload to SourceForge
       if: ${{ env.SF_UPLOAD == 'true' }}
       shell: bash
-      run: |
-        make -f upload.mk
-
+      run: make -f upload.mk
 
   Windows:
     runs-on: windows-2025-vs2026
@@ -315,71 +202,31 @@ jobs:
         arch: [x86, x64, arm64]
     steps:
     - uses: actions/checkout@v6
-    - name: Checkout source
-      uses: actions/checkout@v6
+    - uses: ./.github/actions/setup-mdk
       with:
-        repository: ${{ github.repository_owner }}/mdk
-        path: mdk
-        ref: ${{ github.event_name == 'repository_dispatch' &&  github.event.client_payload.ref || 'master' }}
-        fetch-depth: 1
-        token: ${{ secrets.CLONE_PAT }}
-        submodules: 'recursive'
-    - name: 'Restore External Dep cache'
-      id: external-dep-cache
-      uses: actions/cache@v5
-      with:
-        path: ./mdk/external
-        key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
-    - name: Create Build Environment
-      shell: bash
-      env:
-        SYSROOT_CACHE_HIT: true
-        EXTERNAL_DEP_CACHE_HIT: ${{ steps.external-dep-cache.outputs.cache-hit }}
-      working-directory: mdk
-      run: ../ci-before-build.sh
+        clone-pat: ${{ secrets.CLONE_PAT }}
+        dep-cache-key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
+        sysroot-cache-hit: 'true'
     - uses: seanmiddleditch/gha-setup-ninja@master
     - uses: ilammy/msvc-dev-cmd@v1
-      if: ${{ matrix.arch != 'x64' }}
       with:
-        arch: amd64_${{ matrix.arch }}
-    - uses: ilammy/msvc-dev-cmd@v1
-      if: ${{ matrix.arch == 'x64' }}
-      with:
-        arch: amd64
+        arch: ${{ matrix.arch == 'x64' && 'amd64' || format('amd64_{0}', matrix.arch) }}
     - name: Get nvJPEG2000 SDK
       if: ${{ matrix.arch == 'x64' }}
       shell: bash
       run: |
-        curl -kL -o nvjpeg2000.zip  https://github.com/user-attachments/files/17663661/nvjpeg2000.zip
+        curl -kL -o nvjpeg2000.zip https://github.com/user-attachments/files/17663661/nvjpeg2000.zip
         7z x -y -p${{ env.NVJP2K_SDK_PW }} nvjpeg2000.zip
-        curl -kL -o cuda.zip  https://github.com/user-attachments/files/17663668/cuda.zip
+        curl -kL -o cuda.zip https://github.com/user-attachments/files/17663668/cuda.zip
         7z x -y -p${{ env.CUDA_SDK_PW }} cuda.zip
-    - name: Configure
-      working-directory: mdk
-      run: cmake --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} -DCMAKE_INSTALL_PREFIX=mdk-sdk-${{ matrix.arch }}
-    - name: Build
-      working-directory: mdk
-      run: cmake --build --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} --parallel
-    - name: Make SDK
-      shell: bash
-      working-directory: mdk
-      run: |
-        ../ci-after-build.sh
-        mv mdk-sdk-*.7z ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026.7z
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
+    - uses: ./.github/actions/build-mdk
       with:
-        name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026-${{ matrix.config }}
-        path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026.7z
-#    - name: Upload to SourceForge
-#      if: ${{ matrix.config == 'MinSizeRel' && env.SF_UPLOAD == 'true' }}
-#      uses: garygrossgarten/github-action-scp@release
-#      with:
-#        host: 'frs.sourceforge.net'
-#        username: ${{ secrets.SF_USER }}
-#        password: ${{ secrets.SF_PW }}
-#        local: mdk-sdk-${{ env.TARGET_OS }}-vs2026.7z
-#        remote: '/home/frs/project/mdk-sdk/nightly/'
+        preset: ${{ env.TARGET_OS }}-${{ matrix.arch }}
+        install-prefix: mdk-sdk-${{ matrix.arch }}
+        archive-glob: mdk-sdk-*.7z
+        archive-dest: ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026.7z
+        artifact-name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026-${{ matrix.config }}
+        artifact-path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026.7z
 
   Windows_SDK:
     runs-on: ubuntu-latest
@@ -388,39 +235,18 @@ jobs:
       TARGET_OS: windows
     steps:
     - uses: actions/checkout@v6
-    - name: Download x86 sdk
-      uses: actions/download-artifact@v8
+    - uses: ./.github/actions/merge-7z-sdk
       with:
-        name: mdk-sdk-windows-x86-vs2026-RelWithDebInfo
-    - name: Download x64 sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-windows-x64-vs2026-RelWithDebInfo
-    - name: Download arm64 sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-windows-arm64-vs2026-RelWithDebInfo
-    - name: Merge SDKs
-      shell: bash
-      run: |
-        7z x -aoa mdk-sdk-${TARGET_OS}-x86-vs2026.7z
-        7z x -aoa mdk-sdk-${TARGET_OS}-x64-vs2026.7z
-        7z x -aoa mdk-sdk-${TARGET_OS}-arm64-vs2026.7z
-        7z a -ssc -m0=lzma2 -mx=9 -ms=on -mf=off mdk-sdk-${TARGET_OS}-vs2026.7z mdk-sdk
-        md5sum mdk-sdk-${TARGET_OS}-vs2026.7z | cut -d ' ' -f1 > mdk-sdk-${TARGET_OS}-vs2026.7z.md5
-        md5sum mdk-sdk-${TARGET_OS}-x64-vs2026.7z | cut -d ' ' -f1 > mdk-sdk-${TARGET_OS}-x64-vs2026.7z.md5
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
-      with:
-        name: mdk-sdk-windows-vs2026-RelWithDebInfo
-        path: |
-            mdk-sdk-${{ env.TARGET_OS }}-vs2026.7z
-            mdk-sdk-${{ env.TARGET_OS }}-x64-vs2026.7z
-    - name: Upload to SourceForge
-      if: ${{ env.SF_UPLOAD == 'true' }}
-      shell: bash
-      run: make -f upload.mk
-
+        download-pattern: mdk-sdk-windows-*-vs2026-RelWithDebInfo
+        output-archive: mdk-sdk-windows-vs2026.7z
+        artifact-name: mdk-sdk-windows-vs2026-RelWithDebInfo
+        artifact-path: |
+          mdk-sdk-windows-vs2026.7z
+          mdk-sdk-windows-x64-vs2026.7z
+        post-merge: |
+          md5sum mdk-sdk-windows-vs2026.7z | cut -d ' ' -f1 > mdk-sdk-windows-vs2026.7z.md5
+          md5sum mdk-sdk-windows-x64-vs2026.7z | cut -d ' ' -f1 > mdk-sdk-windows-x64-vs2026.7z.md5
+        sf-upload-cmd: make -f upload.mk
 
   Windows_LTL:
     if: startsWith(github.ref, 'refs/tags/')
@@ -435,22 +261,13 @@ jobs:
         arch: [x86, x64]
     steps:
     - uses: actions/checkout@v6
-    - name: Checkout source
-      uses: actions/checkout@v6
+    - id: setup
+      uses: ./.github/actions/setup-mdk
       with:
-        repository: ${{ github.repository_owner }}/mdk
-        path: mdk
-        ref: ${{ github.event_name == 'repository_dispatch' &&  github.event.client_payload.ref || 'master' }}
-        fetch-depth: 1
-        token: ${{ secrets.CLONE_PAT }}
-        submodules: 'recursive'
-    - name: 'Restore External Dep cache'
-      id: external-dep-cache
-      uses: actions/cache@v5
-      with:
-        path: ./mdk/external
-        key: external-dep-${{ env.TARGET_OS }}-${{ env.CRT_EXTRA }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
-    - name: 'Restore VC-LTL cache'
+        clone-pat: ${{ secrets.CLONE_PAT }}
+        dep-cache-key: external-dep-${{ env.TARGET_OS }}-${{ env.CRT_EXTRA }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
+        run-before-build: 'false'
+    - name: Restore VC-LTL cache
       id: ltl-cache
       uses: actions/cache@v5
       with:
@@ -467,35 +284,21 @@ jobs:
       shell: bash
       env:
         SYSROOT_CACHE_HIT: true
-        EXTERNAL_DEP_CACHE_HIT: ${{ steps.external-dep-cache.outputs.cache-hit }}
+        EXTERNAL_DEP_CACHE_HIT: ${{ steps.setup.outputs.external-dep-cache-hit }}
       working-directory: mdk
       run: ../ci-before-build.sh
     - uses: seanmiddleditch/gha-setup-ninja@master
     - uses: ilammy/msvc-dev-cmd@v1
-      if: ${{ matrix.arch != 'x64' }}
       with:
-        arch: amd64_${{ matrix.arch }}
-    - uses: ilammy/msvc-dev-cmd@v1
-      if: ${{ matrix.arch == 'x64' }}
+        arch: ${{ matrix.arch == 'x64' && 'amd64' || format('amd64_{0}', matrix.arch) }}
+    - uses: ./.github/actions/build-mdk
       with:
-        arch: amd64
-    - name: Configure
-      working-directory: mdk
-      run: cmake --preset=${{ env.TARGET_OS }}-${{ matrix.arch }}-ltl -DCMAKE_INSTALL_PREFIX=mdk-sdk-${{ matrix.arch }}
-    - name: Build
-      working-directory: mdk
-      run: cmake --build --preset=${{ env.TARGET_OS }}-${{ matrix.arch }}-ltl --parallel
-    - name: Make SDK
-      shell: bash
-      working-directory: mdk
-      run: |
-        ../ci-after-build.sh
-        mv mdk-sdk-*.7z ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026-ltl.7z
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
-      with:
-        name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026-ltl-${{ matrix.config }}
-        path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026-ltl.7z
+        preset: ${{ env.TARGET_OS }}-${{ matrix.arch }}-ltl
+        install-prefix: mdk-sdk-${{ matrix.arch }}
+        archive-glob: mdk-sdk-*.7z
+        archive-dest: ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026-ltl.7z
+        artifact-name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026-ltl-${{ matrix.config }}
+        artifact-path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-vs2026-ltl.7z
 
   Windows_LTL_SDK:
     if: startsWith(github.ref, 'refs/tags/')
@@ -505,26 +308,11 @@ jobs:
       TARGET_OS: windows
     steps:
     - uses: actions/checkout@v6
-    - name: Download x86 sdk
-      uses: actions/download-artifact@v8
+    - uses: ./.github/actions/merge-7z-sdk
       with:
-        name: mdk-sdk-windows-x86-vs2026-ltl-RelWithDebInfo
-    - name: Download x64 sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-windows-x64-vs2026-ltl-RelWithDebInfo
-    - name: Merge SDKs
-      shell: bash
-      run: |
-        7z x -aoa mdk-sdk-${TARGET_OS}-x86-vs2026-ltl.7z
-        7z x -aoa mdk-sdk-${TARGET_OS}-x64-vs2026-ltl.7z
-        7z a -ssc -m0=lzma2 -mx=9 -ms=on -mf=off mdk-sdk-${TARGET_OS}-vs2026-ltl.7z mdk-sdk
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
-      with:
-        name: mdk-sdk-windows-vs2026-ltl-RelWithDebInfo
-        path: mdk-sdk-${{ env.TARGET_OS }}-vs2026-ltl.7z
-
+        download-pattern: mdk-sdk-windows-*-vs2026-ltl-RelWithDebInfo
+        output-archive: mdk-sdk-windows-vs2026-ltl.7z
+        artifact-name: mdk-sdk-windows-vs2026-ltl-RelWithDebInfo
 
   UWP:
     runs-on: windows-2025-vs2026
@@ -537,56 +325,24 @@ jobs:
         arch: [x64, arm64]
     steps:
     - uses: actions/checkout@v6
-    - name: Checkout source
-      uses: actions/checkout@v6
+    - uses: ./.github/actions/setup-mdk
       with:
-        repository: ${{ github.repository_owner }}/mdk
-        path: mdk
-        ref: ${{ github.event_name == 'repository_dispatch' &&  github.event.client_payload.ref || 'master' }}
-        fetch-depth: 1
-        token: ${{ secrets.CLONE_PAT }}
-        submodules: 'recursive'
-    - name: 'Restore External Dep cache'
-      id: external-dep-cache
-      uses: actions/cache@v5
-      with:
-        path: ./mdk/external
-        key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
-    - name: Create Build Environment
-      shell: bash
-      env:
-        SYSROOT_CACHE_HIT: true
-        EXTERNAL_DEP_CACHE_HIT: ${{ steps.external-dep-cache.outputs.cache-hit }}
-      working-directory: mdk
-      run: ../ci-before-build.sh
+        clone-pat: ${{ secrets.CLONE_PAT }}
+        dep-cache-key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
+        sysroot-cache-hit: 'true'
     - uses: seanmiddleditch/gha-setup-ninja@master
     - uses: ilammy/msvc-dev-cmd@v1
-      if: ${{ matrix.arch != 'x64' }}
       with:
-        arch: amd64_${{ matrix.arch }}
+        arch: ${{ matrix.arch == 'x64' && 'x64' || format('amd64_{0}', matrix.arch) }}
         uwp: true
-    - uses: ilammy/msvc-dev-cmd@v1
-      if: ${{ matrix.arch == 'x64' }}
+    - uses: ./.github/actions/build-mdk
       with:
-        arch: x64
-        uwp: true
-    - name: Configure
-      working-directory: mdk
-      run: cmake --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} -DCMAKE_INSTALL_PREFIX=mdk-sdk-${{ matrix.arch }}
-    - name: Build
-      working-directory: mdk
-      run: cmake --build --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} --parallel
-    - name: Make SDK
-      shell: bash
-      working-directory: mdk
-      run: |
-        ../ci-after-build.sh
-        mv mdk-sdk-*.7z ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
-      with:
-        name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
-        path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
+        preset: ${{ env.TARGET_OS }}-${{ matrix.arch }}
+        install-prefix: mdk-sdk-${{ matrix.arch }}
+        archive-glob: mdk-sdk-*.7z
+        archive-dest: ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
+        artifact-name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
+        artifact-path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
 
   UWP_SDK:
     runs-on: ubuntu-latest
@@ -595,30 +351,12 @@ jobs:
       TARGET_OS: uwp
     steps:
     - uses: actions/checkout@v6
-    - name: Download x64 sdk
-      uses: actions/download-artifact@v8
+    - uses: ./.github/actions/merge-7z-sdk
       with:
-        name: mdk-sdk-uwp-x64-RelWithDebInfo
-    - name: Download arm64 sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-uwp-arm64-RelWithDebInfo
-    - name: Merge SDKs
-      shell: bash
-      run: |
-        7z x -aoa mdk-sdk-${TARGET_OS}-x64.7z
-        7z x -aoa mdk-sdk-${TARGET_OS}-arm64.7z
-        7z a -ssc -m0=lzma2 -mx=9 -ms=on -mf=off mdk-sdk-${TARGET_OS}.7z mdk-sdk
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
-      with:
-        name: mdk-sdk-uwp-RelWithDebInfo
-        path: mdk-sdk-${{ env.TARGET_OS }}.7z
-    - name: Upload to SourceForge
-      if: ${{ env.SF_UPLOAD == 'true' }}
-      shell: bash
-      run: make -f upload.mk
-
+        download-pattern: mdk-sdk-uwp-*-RelWithDebInfo
+        output-archive: mdk-sdk-uwp.7z
+        artifact-name: mdk-sdk-uwp-RelWithDebInfo
+        sf-upload-cmd: make -f upload.mk
 
   ClangCL:
     runs-on: ubuntu-latest
@@ -634,58 +372,29 @@ jobs:
         arch: [x64, arm64]
     steps:
     - uses: actions/checkout@v6
-    - name: Checkout source
-      uses: actions/checkout@v6
+    - uses: ./.github/actions/setup-mdk
       with:
-        repository: ${{ github.repository_owner }}/mdk
-        path: mdk
-        ref: ${{ github.event_name == 'repository_dispatch' &&  github.event.client_payload.ref || 'master' }}
-        fetch-depth: 1
-        token: ${{ secrets.CLONE_PAT }}
-        submodules: 'recursive'
-    - name: 'Restore External Dep cache'
-      id: external-dep-cache
-      uses: actions/cache@v5
+        clone-pat: ${{ secrets.CLONE_PAT }}
+        dep-cache-key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
+        sysroot-cache-path: /tmp/winsysroot
+        sysroot-cache-key: sysroot-${{ env.TARGET_OS }}${{ vars.WINSDKVER }}-vc${{ vars.VCVER }}
+    - uses: ./.github/actions/build-mdk
       with:
-        path: ./mdk/external
-        key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
-    - name: 'Restore sysroot cache'
-      id: sysroot-cache
-      uses: actions/cache@v5
-      with:
-        path: /tmp/winsysroot
-        key: sysroot-${{ env.TARGET_OS }}${{ vars.WINSDKVER }}-vc${{ vars.VCVER }}
-    - name: Create Build Environment
-      shell: bash
-      env:
-        SYSROOT_CACHE_HIT: ${{ steps.sysroot-cache.outputs.cache-hit }}
-        EXTERNAL_DEP_CACHE_HIT: ${{ steps.external-dep-cache.outputs.cache-hit }}
-      working-directory: mdk
-      run: ../ci-before-build.sh
-    - name: Configure
-      working-directory: mdk
-      run: |
-        export WindowsSdkDir=${WINDOWSSDKDIR}
-        export WindowsSDKVersion=$(cat ${WINDOWSSDKDIR}/.version)
-        cmake --preset=${{ env.TARGET_OS }}-${{ matrix.arch }}-clang -DCMAKE_INSTALL_PREFIX=mdk-sdk-${{ matrix.arch }}
-    - name: Build
-      working-directory: mdk
-      run: cmake --build --preset=${TARGET_OS}-${{ matrix.arch }}-clang --parallel
-    - name: Make SDK
-      working-directory: mdk
-      run: |
-        ../ci-after-build.sh
-        if [ -f $VCDIR/bin/x64/vcruntime140_1.dll ]; then
-          mkdir -p mdk-sdk/bin/x64
-          cp $VCDIR/bin/x64/vcruntime140_1.dll mdk-sdk/bin/x64
-          7z a mdk-sdk-*.7z mdk-sdk/bin/x64/vcruntime140_1.dll
-        fi
-        mv mdk-sdk-*.7z ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-clang.7z
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
-      with:
-        name: mdk-sdk-clang-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
-        path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-clang.7z
+        preset: ${{ env.TARGET_OS }}-${{ matrix.arch }}-clang
+        install-prefix: mdk-sdk-${{ matrix.arch }}
+        pre-configure: |
+          export WindowsSdkDir=${WINDOWSSDKDIR}
+          export WindowsSDKVersion=$(cat ${WINDOWSSDKDIR}/.version)
+        post-after-build: |
+          if [ -f $VCDIR/bin/x64/vcruntime140_1.dll ]; then
+            mkdir -p mdk-sdk/bin/x64
+            cp $VCDIR/bin/x64/vcruntime140_1.dll mdk-sdk/bin/x64
+            7z a mdk-sdk-*.7z mdk-sdk/bin/x64/vcruntime140_1.dll
+          fi
+        archive-glob: mdk-sdk-*.7z
+        archive-dest: ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-clang.7z
+        artifact-name: mdk-sdk-clang-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
+        artifact-path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-clang.7z
 
   ClangCL_SDK:
     runs-on: ubuntu-latest
@@ -694,29 +403,13 @@ jobs:
       TARGET_OS: windows
     steps:
     - uses: actions/checkout@v6
-    - name: Download x64 sdk
-      uses: actions/download-artifact@v8
+    - uses: ./.github/actions/merge-7z-sdk
       with:
-        name: mdk-sdk-clang-windows-x64-MinSizeRel
-    - name: Download arm64 sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-clang-windows-arm64-MinSizeRel
-    - run: sudo apt install -y sshpass p7zip-full
-    - name: Merge SDK
-      shell: bash
-      run: |
-        7z x -aoa mdk-sdk-${TARGET_OS}-x64-clang.7z
-        7z x -aoa mdk-sdk-${TARGET_OS}-arm64-clang.7z
-        7z a -ssc -m0=lzma2 -mx=9 -ms=on -mf=off mdk-sdk-${TARGET_OS}-clang.7z mdk-sdk
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
-      with:
-        name: mdk-sdk-clang-windows-MinSizeRel
-        path: mdk-sdk-${{ env.TARGET_OS }}-clang.7z
-    - name: Upload to SourceForge
-      if: ${{ env.SF_UPLOAD == 'true' }}
-      run: sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-sdk-${TARGET_OS}-clang.7z ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
+        download-pattern: mdk-sdk-clang-windows-*-MinSizeRel
+        output-archive: mdk-sdk-windows-clang.7z
+        artifact-name: mdk-sdk-clang-windows-MinSizeRel
+        install-tools: 'true'
+        sf-upload-cmd: sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-sdk-windows-clang.7z ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
 
   NuGet:
     runs-on: macos-latest
@@ -770,54 +463,20 @@ jobs:
         arch: [amd64, arm64, armhf]
     steps:
     - uses: actions/checkout@v6
-    - name: Checkout source
-      uses: actions/checkout@v6
+    - uses: ./.github/actions/setup-mdk
       with:
-        repository: ${{ github.repository_owner }}/mdk
-        path: mdk
-        ref: ${{ github.event_name == 'repository_dispatch' &&  github.event.client_payload.ref || 'master' }}
-        fetch-depth: 1
-        token: ${{ secrets.CLONE_PAT }}
-        submodules: 'recursive'
-    - name: 'Restore External Dep cache'
-      id: external-dep-cache
-      uses: actions/cache@v5
+        clone-pat: ${{ secrets.CLONE_PAT }}
+        dep-cache-key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
+        sysroot-cache-path: ./mdk/sysroot
+        sysroot-cache-key: sysroot-${{ env.TARGET_OS }}-${{ vars.LINUX_SYSROOT_ID }}
+    - uses: ./.github/actions/build-mdk
       with:
-        path: ./mdk/external
-        key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
-    - name: 'Restore sysroot cache'
-      id: sysroot-cache
-      uses: actions/cache@v5
-      with:
-        path: ./mdk/sysroot
-        key: sysroot-${{ env.TARGET_OS }}-${{ vars.LINUX_SYSROOT_ID }}
-    - name: Create Build Environment
-      shell: bash
-      env:
-        SYSROOT_CACHE_HIT: ${{ steps.sysroot-cache.outputs.cache-hit }}
-        EXTERNAL_DEP_CACHE_HIT: ${{ steps.external-dep-cache.outputs.cache-hit }}
-      working-directory: mdk
-      run: |
-        ../ci-before-build.sh
-    - name: Configure
-      shell: bash
-      working-directory: mdk
-      run: cmake --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} -DCMAKE_INSTALL_PREFIX=$PWD/mdk-sdk-${{ matrix.arch }}
-    - name: Build
-      shell: bash
-      working-directory: mdk
-      run: cmake --build --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} --parallel
-    - name: Make SDK
-      shell: bash
-      working-directory: mdk
-      run: |
-        ../ci-after-build.sh
-        mv mdk-sdk*.tar.xz ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.tar.xz
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
-      with:
-        name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
-        path: mdk-sdk-${{ env.TARGET_OS }}*.tar.xz
+        preset: ${{ env.TARGET_OS }}-${{ matrix.arch }}
+        install-prefix: $PWD/mdk-sdk-${{ matrix.arch }}
+        archive-glob: mdk-sdk*.tar.xz
+        archive-dest: ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.tar.xz
+        artifact-name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
+        artifact-path: mdk-sdk-${{ env.TARGET_OS }}*.tar.xz
 
   Linux_SDK:
     runs-on: ubuntu-latest
@@ -826,25 +485,18 @@ jobs:
       TARGET_OS: linux
     steps:
     - uses: actions/checkout@v6
-    - name: Download amd64 sdk
+    - name: Download Linux SDKs
       uses: actions/download-artifact@v8
       with:
-        name: mdk-sdk-linux-amd64-MinSizeRel
-    - name: Download arm64 sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-linux-arm64-MinSizeRel
-    - name: Download armhf sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-linux-armhf-MinSizeRel
+        pattern: mdk-sdk-linux-*-MinSizeRel
+        merge-multiple: true
     - run: sudo apt install -y sshpass
     - name: Merge SDKs
       shell: bash
       run: |
-        tar Jxvf mdk-sdk-${TARGET_OS}-amd64.tar.xz
-        tar Jxvf mdk-sdk-${TARGET_OS}-arm64.tar.xz
-        tar Jxvf mdk-sdk-${TARGET_OS}-armhf.tar.xz
+        for f in mdk-sdk-${TARGET_OS}-*.tar.xz; do
+          tar Jxvf "$f"
+        done
         tar Jcvf mdk-sdk-${TARGET_OS}.tar.xz mdk-sdk
         rm -rf mdk-sdk/{bin,lib}/arm*
         tar Jcvf mdk-sdk-${TARGET_OS}-x64.tar.xz mdk-sdk
@@ -854,14 +506,13 @@ jobs:
       with:
         name: mdk-sdk-linux-MinSizeRel
         path: |
-            mdk-sdk-${{ env.TARGET_OS }}.tar.xz
-            mdk-sdk-${{ env.TARGET_OS }}-x64.tar.xz
+          mdk-sdk-${{ env.TARGET_OS }}.tar.xz
+          mdk-sdk-${{ env.TARGET_OS }}-x64.tar.xz
     - name: Upload to SourceForge
       if: ${{ env.SF_UPLOAD == 'true' }}
       shell: bash
       run: |
-        sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-sdk-${TARGET_OS}.tar.xz ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
-        sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-sdk-${TARGET_OS}-x64.tar.xz ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
+        sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-sdk-${TARGET_OS}.tar.xz mdk-sdk-${TARGET_OS}-x64.tar.xz ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
         md5sum mdk-sdk-${TARGET_OS}.tar.xz | cut -d ' ' -f1 > mdk-sdk-${TARGET_OS}.tar.xz.md5
         md5sum mdk-sdk-${TARGET_OS}-x64.tar.xz | cut -d ' ' -f1 > mdk-sdk-${TARGET_OS}-x64.tar.xz.md5
         sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-*.md5 ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
@@ -869,7 +520,6 @@ jobs:
   Android:
     runs-on: ubuntu-latest # ndk 25 removed
     env:
-      #FF_VER: 6.1       # 7.0 and master is very slow in avformat_find_stream_info
       TARGET_OS: android
       LTO_SUFFIX: -lto
       MIN_API: 21
@@ -881,66 +531,26 @@ jobs:
         arch: [arm64-v8a, x86_64, armeabi-v7a, x86]
     steps:
     - uses: actions/checkout@v6
-    - name: Checkout source
-      uses: actions/checkout@v6
+    - uses: ./.github/actions/setup-mdk
       with:
-        repository: ${{ github.repository_owner }}/mdk
-        path: mdk
-        ref: ${{ github.event_name == 'repository_dispatch' &&  github.event.client_payload.ref || 'master' }}
-        fetch-depth: 1
-        token: ${{ secrets.CLONE_PAT }}
-        submodules: 'recursive'
-    - name: 'Restore External Dep cache'
-      id: external-dep-cache
-      uses: actions/cache@v5
-      with:
-        path: ./mdk/external
-        key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
-    - name: Create Build Environment
-      shell: bash
-      env:
-#        SYSROOT_CACHE_HIT: ${{ steps.sysroot-cache.outputs.cache-hit }}
-        EXTERNAL_DEP_CACHE_HIT: ${{ steps.external-dep-cache.outputs.cache-hit }}
-      working-directory: mdk
-      run: ../ci-before-build.sh
+        clone-pat: ${{ secrets.CLONE_PAT }}
+        dep-cache-key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
     - name: Install sshpass
       if: ${{ matrix.arch == 'arm64-v8a' }}
       run: sudo apt install -y sshpass
-    - name: Configure
-      working-directory: mdk
-      run: cmake --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} -DCMAKE_INSTALL_PREFIX=$PWD/mdk-sdk-${{ matrix.arch }}
-    - name: Build
-      shell: bash
-      working-directory: mdk
-      run: cmake --build --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} --parallel
-#    - uses: nttld/setup-ndk@v1
-#      id: setup-ndk
-#      with:
-#        ndk-version: ${{ env.NDK_32 }}
-#        local-cache: false
-#    - name: 'Restore ndk cache' # setup-ndk not fully cached
-#      id: ndk-cache
-#      uses: actions/cache@v5
-#      with:
-#        path: ${{ runner.tool_cache }}/ndk/${{ env.NDK_32 }} # /opt/hostedtoolcache
-#        key: ndk-cache-${{ runner.os }}-${{ env.NDK_32 }}
-    - name: Make SDK
-      shell: bash
-      working-directory: mdk
-      run: |
-        ../ci-after-build.sh
-        mv mdk-sdk-*.7z ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
+    - uses: ./.github/actions/build-mdk
       with:
-        name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
-        path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
+        preset: ${{ env.TARGET_OS }}-${{ matrix.arch }}
+        install-prefix: $PWD/mdk-sdk-${{ matrix.arch }}
+        archive-glob: mdk-sdk-*.7z
+        archive-dest: ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
+        artifact-name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
+        artifact-path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
     - name: Upload mediacodec library to SourceForge
       if: ${{ matrix.config == 'MinSizeRel' && matrix.arch == 'arm64-v8a' && env.SF_UPLOAD == 'true' }}
       shell: bash
       working-directory: mdk
-      run: |
-        sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no build/android-arm64-v8a/video/libqtav-mediacodec.so ${SF_USER}@frs.sourceforge.net:/home/frs/project/qtav/depends/mediacodec/arm64-v8a
+      run: sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no build/android-arm64-v8a/video/libqtav-mediacodec.so ${SF_USER}@frs.sourceforge.net:/home/frs/project/qtav/depends/mediacodec/arm64-v8a
 
   Android_SDK:
     runs-on: ubuntu-latest
@@ -949,45 +559,18 @@ jobs:
       TARGET_OS: android
     steps:
     - uses: actions/checkout@v6
-    - name: Download arm64-v8a sdk
-      uses: actions/download-artifact@v8
+    - uses: ./.github/actions/merge-7z-sdk
       with:
-        name: mdk-sdk-android-arm64-v8a-MinSizeRel
-    - name: Download x86_64 sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-android-x86_64-MinSizeRel
-    - name: Download armeabi-v7a sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-android-armeabi-v7a-MinSizeRel
-    - name: Download x86 sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-android-x86-MinSizeRel
-    - run: sudo apt install -y sshpass p7zip-full
-    - name: Merge SDKs
-      shell: bash
-      run: |
-        7z x -aoa mdk-sdk-${TARGET_OS}-x86_64.7z
-        7z x -aoa mdk-sdk-${TARGET_OS}-armeabi-v7a.7z
-        7z x -aoa mdk-sdk-${TARGET_OS}-x86.7z
-        7z x -aoa mdk-sdk-${TARGET_OS}-arm64-v8a.7z
-        7z a -ssc -m0=lzma2 -mx=9 -ms=on -mf=off mdk-sdk-${TARGET_OS}.7z mdk-sdk
-        find mdk-sdk -name libmdk.so -exec file {} \;
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
-      with:
-        name: mdk-sdk-android-MinSizeRel
-        path: mdk-sdk-${{ env.TARGET_OS }}.7z
-    - name: Upload to SourceForge
-      if: ${{ env.SF_UPLOAD == 'true' }}
-      shell: bash
-      run: |
-        7z d -ssc -m0=lzma2 -mx=9 -ms=on -mf=off mdk-sdk-${TARGET_OS}.7z mdk-sdk/lib/{x86,x86_64}/libmdk.so.dsym
-        sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-sdk-${TARGET_OS}.7z ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
-        md5sum mdk-sdk-${TARGET_OS}.7z | cut -d ' ' -f1 > mdk-sdk-${TARGET_OS}.7z.md5
-        sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-*.md5 ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
+        download-pattern: mdk-sdk-android-*-MinSizeRel
+        output-archive: mdk-sdk-android.7z
+        artifact-name: mdk-sdk-android-MinSizeRel
+        install-tools: 'true'
+        post-merge: find mdk-sdk -name libmdk.so -exec file {} \;
+        sf-upload-cmd: |
+          7z d -ssc -m0=lzma2 -mx=9 -ms=on -mf=off mdk-sdk-android.7z mdk-sdk/lib/{x86,x86_64}/libmdk.so.dsym
+          sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-sdk-android.7z ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
+          md5sum mdk-sdk-android.7z | cut -d ' ' -f1 > mdk-sdk-android.7z.md5
+          sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-*.md5 ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
 
   ohos:
     runs-on: macos-latest
@@ -1001,15 +584,6 @@ jobs:
         arch: [arm64-v8a, x86_64]
     steps:
     - uses: actions/checkout@v6
-    - name: Checkout source
-      uses: actions/checkout@v6
-      with:
-        repository: ${{ github.repository_owner }}/mdk
-        path: mdk
-        ref: ${{ github.event_name == 'repository_dispatch' &&  github.event.client_payload.ref || 'master' }}
-        fetch-depth: 1
-        token: ${{ secrets.CLONE_PAT }}
-        submodules: 'recursive'
     - name: Setup OpenHarmony SDK
       id: setup-ohos-sdk
       uses: openharmony-rs/setup-ohos-sdk@v1.0.0
@@ -1019,41 +593,19 @@ jobs:
     - run: |
         echo "api-version: ${{ steps.setup-ohos-sdk.outputs.api-version }}"
         echo "ohos_sdk_native: ${{ steps.setup-ohos-sdk.outputs.ohos_sdk_native }}"
-    - name: 'Restore External Dep cache'
-      id: external-dep-cache
-      uses: actions/cache@v5
+    - uses: ./.github/actions/setup-mdk
       with:
-        path: ./mdk/external
-        key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
-    - name: Create Build Environment
-      shell: bash
-      env:
-#        SYSROOT_CACHE_HIT: ${{ steps.sysroot-cache.outputs.cache-hit }}
-        EXTERNAL_DEP_CACHE_HIT: ${{ steps.external-dep-cache.outputs.cache-hit }}
-      working-directory: mdk
-      run: ../ci-before-build.sh
-    - name: Configure
-      shell: bash
-      working-directory: mdk
-      run: |
-        export OHOS_NDK=$OHOS_SDK_NATIVE
-        cmake --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} -DCMAKE_INSTALL_PREFIX=$PWD/mdk-sdk-${{ matrix.arch }}
-    - name: Build
-      shell: bash
-      working-directory: mdk
-      run: cmake --build --preset=${{ env.TARGET_OS }}-${{ matrix.arch }} --parallel
-    - name: Make SDK
-      shell: bash
-      working-directory: mdk
-      run: |
-        export OHOS_NDK=$OHOS_SDK_NATIVE
-        ../ci-after-build.sh
-        mv mdk-sdk-*.7z ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
+        clone-pat: ${{ secrets.CLONE_PAT }}
+        dep-cache-key: external-dep-${{ env.TARGET_OS }}-ffmpeg-${{ env.FF_VER }}-${{ vars.FF_SDK_ID }}
+    - uses: ./.github/actions/build-mdk
       with:
-        name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
-        path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
+        preset: ${{ env.TARGET_OS }}-${{ matrix.arch }}
+        install-prefix: $PWD/mdk-sdk-${{ matrix.arch }}
+        pre-configure: export OHOS_NDK=$OHOS_SDK_NATIVE
+        archive-glob: mdk-sdk-*.7z
+        archive-dest: ../mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
+        artifact-name: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}-${{ matrix.config }}
+        artifact-path: mdk-sdk-${{ env.TARGET_OS }}-${{ matrix.arch }}.7z
 
   OHOS_SDK:
     runs-on: ubuntu-latest
@@ -1062,48 +614,27 @@ jobs:
       TARGET_OS: ohos
     steps:
     - uses: actions/checkout@v6
-    - name: Download arm64-v8a sdk
-      uses: actions/download-artifact@v8
+    - uses: ./.github/actions/merge-7z-sdk
       with:
-        name: mdk-sdk-ohos-arm64-v8a-MinSizeRel
-    - name: Download x86_64 sdk
-      uses: actions/download-artifact@v8
-      with:
-        name: mdk-sdk-ohos-x86_64-MinSizeRel
-    - run: sudo apt install -y sshpass p7zip-full
-    - name: Merge SDKs
-      shell: bash
-      run: |
-        7z x -aoa mdk-sdk-${{ env.TARGET_OS }}-x86_64.7z
-        7z x -aoa mdk-sdk-${{ env.TARGET_OS }}-arm64-v8a.7z
-        7z a -ssc -m0=lzma2 -mx=9 -ms=on -mf=off mdk-sdk-${{ env.TARGET_OS }}.7z mdk-sdk
-        find mdk-sdk -name libmdk.so -exec file {} \;
-    - name: Archive SDK
-      uses: actions/upload-artifact@v7
-      with:
-        name: mdk-sdk-ohos-MinSizeRel
-        path: mdk-sdk-${{ env.TARGET_OS }}.7z
-    - name: Upload to SourceForge
-      if: ${{ env.SF_UPLOAD == 'true' }}
-      shell: bash
-      run: |
-        sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-sdk-${TARGET_OS}.7z ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
-        md5sum mdk-sdk-${TARGET_OS}.7z | cut -d ' ' -f1 > mdk-sdk-${TARGET_OS}.7z.md5
-        sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-*.md5 ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
-
+        download-pattern: mdk-sdk-ohos-*-MinSizeRel
+        output-archive: mdk-sdk-ohos.7z
+        artifact-name: mdk-sdk-ohos-MinSizeRel
+        install-tools: 'true'
+        post-merge: find mdk-sdk -name libmdk.so -exec file {} \;
+        sf-upload-cmd: |
+          sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-sdk-ohos.7z ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
+          md5sum mdk-sdk-ohos.7z | cut -d ' ' -f1 > mdk-sdk-ohos.7z.md5
+          sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-*.md5 ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
 
   abi:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
-    - name: Checkout source
-      uses: actions/checkout@v6
+    - uses: ./.github/actions/setup-mdk
       with:
-        repository: ${{ github.repository_owner }}/mdk
-        path: mdk
-        ref: ${{ github.event_name == 'repository_dispatch' &&  github.event.client_payload.ref || 'master' }}
-        fetch-depth: 1
-        token: ${{ secrets.CLONE_PAT }}
+        clone-pat: ${{ secrets.CLONE_PAT }}
+        submodules: 'false'
+        run-before-build: 'false'
     - name: Make SDK
       shell: bash
       run: |
@@ -1123,105 +654,70 @@ jobs:
         cd mdk && git describe --always >.version
         sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no .version ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
 
-    - name: test
-      if: ${{ env.SF_UPLOAD == 'true' }}
-      run: echo bye
-
-# https://github.com/orgs/community/discussions/26323#discussioncomment-3251451
-# https://docs.github.com/en/actions/using-workflows/triggering-a-workflow#triggering-a-workflow-from-a-workflow
-# https://github.blog/changelog/2022-09-08-github-actions-use-github_token-with-workflow_dispatch-and-repository_dispatch/
   Dispatch:
     runs-on: ubuntu-latest
     permissions: write-all
     needs: [abi, NuGet, Apple, Linux_SDK, Android_SDK]
     steps:
-#    - name: 'Trigger Workflow'
-#      uses: actions/github-script@v7
-#      with:
-#        script: |
-#          await github.rest.actions.createWorkflowDispatch({
-#            owner: '${{ github.repository_owner }}',
-#            repo: 'mdk-examples',
-#            workflow_id: 'workflows/main.yaml',
-#            ref: 'master',
-#            inputs: {
-#              run_id: ${{ github.run_id }}
-#            }
-#          });
     - name: Dispatch
       if: ${{ env.SF_UPLOAD == 'true' }}
       run: |
-        gh workflow run main.yml --repo ${{ github.repository_owner }}/mdk-examples # -f run_id=${{ github.run_id }}
-        gh workflow run build.yml --repo ${{ github.repository_owner }}/SPV # -f run_id=${{ github.run_id }}
+        gh workflow run main.yml --repo ${{ github.repository_owner }}/mdk-examples
+        gh workflow run build.yml --repo ${{ github.repository_owner }}/SPV
         gh workflow run main.yml --repo ${{ github.repository_owner }}/mdk-braw -f run_id=${{ github.run_id }}
         gh workflow run main.yml --repo ${{ github.repository_owner }}/mdk-nvjp2k -f run_id=${{ github.run_id }}
       env:
-        GH_TOKEN: ${{ secrets.ACTION_PAT }} # GITHUB_TOKEN?
+        GH_TOKEN: ${{ secrets.ACTION_PAT }}
 
   Release:
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [Apple, NuGet, Linux_SDK, Android_SDK, ClangCL_SDK, abi]
+    needs: [Apple, NuGet, Linux_SDK, Android_SDK, ClangCL_SDK, Windows_LTL_SDK, OHOS_SDK, abi]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-      - name: Download iOS sdk
+      - uses: actions/checkout@v6
+      - name: Download Apple OS SDKs
         uses: actions/download-artifact@v8
         with:
-          name: mdk-sdk-iOS
-      - name: Download tvOS sdk
+          pattern: mdk-sdk-*OS
+          merge-multiple: true
+      - name: Download Apple XCFramework SDKs
         uses: actions/download-artifact@v8
         with:
-          name: mdk-sdk-tvOS
-      - name: Download visionOS sdk
-        uses: actions/download-artifact@v8
-        with:
-          name: mdk-sdk-visionOS
-      - name: Download macCatalyst sdk
+          pattern: mdk-sdk-apple*
+          merge-multiple: true
+      - name: Download macCatalyst SDK
         uses: actions/download-artifact@v8
         with:
           name: mdk-sdk-macCatalyst-MinSizeRel
-      - name: Download macOS sdk
-        uses: actions/download-artifact@v8
-        with:
-          name: mdk-sdk-macOS
-      - name: Download Apple sdk txz
-        uses: actions/download-artifact@v8
-        with:
-          name: mdk-sdk-apple
-      - name: Download Apple sdk zip
-        uses: actions/download-artifact@v8
-        with:
-          name: mdk-sdk-apple-zip
-      - name: Download win32 vs2026 sdk
+      - name: Download Windows VS2026 SDK
         uses: actions/download-artifact@v8
         with:
           name: mdk-sdk-windows-vs2026-RelWithDebInfo
-      - name: Download win32 vs2026 ltl sdk
+      - name: Download Windows VS2026 LTL SDK
         uses: actions/download-artifact@v8
         with:
           name: mdk-sdk-windows-vs2026-ltl-RelWithDebInfo
-      - name: Download uwp sdk
+      - name: Download UWP SDK
         uses: actions/download-artifact@v8
         with:
           name: mdk-sdk-uwp-RelWithDebInfo
-      - name: Download clang-cl sdk
+      - name: Download ClangCL SDK
         uses: actions/download-artifact@v8
         with:
           name: mdk-sdk-clang-windows-MinSizeRel
-      - name: Download linux sdk
+      - name: Download Linux SDK
         uses: actions/download-artifact@v8
         with:
           name: mdk-sdk-linux-MinSizeRel
-      - name: Download android sdk
+      - name: Download Android SDK
         uses: actions/download-artifact@v8
         with:
           name: mdk-sdk-android-MinSizeRel
-      - name: Download ohos sdk
+      - name: Download OHOS SDK
         uses: actions/download-artifact@v8
         with:
           name: mdk-sdk-ohos-MinSizeRel
-      - name: Download abi sdk
+      - name: Download ABI SDK
         uses: actions/download-artifact@v8
         with:
           name: mdk-abi-sdk
@@ -1231,35 +727,29 @@ jobs:
       - name: Extract release notes from Changelog.md
         run: |
           ver="${GITHUB_REF_NAME#v}"
-          awk -v ver="$ver" '
-            $0 == "# " ver { found=1; next }
-            found && /^# / { exit }
-            found {
-              if (!started) {
-                if ($0 ~ /^[[:space:]]*$/) next
-                started=1
+          extract_section() {
+            awk -v ver="$1" '
+              /^# / {
+                if (found) exit
+                if (ver == "" || $0 == "# " ver) { found=1; next }
               }
-              lines[++n]=$0
-            }
-            END {
-              while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
-              for (i = 1; i <= n; i++) print lines[i]
-            }
-          ' Changelog.md > release-notes.md
+              found {
+                if (!started) {
+                  if ($0 ~ /^[[:space:]]*$/) next
+                  started=1
+                }
+                lines[++n]=$0
+              }
+              END {
+                while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
+                for (i = 1; i <= n; i++) print lines[i]
+              }
+            ' Changelog.md
+          }
+          extract_section "$ver" > release-notes.md
           if [[ ! -s release-notes.md ]]; then
             echo "::warning::No Changelog section for $ver; using first section"
-            awk '/^# /{ if (n++) exit; found=1; next }
-                 found {
-                   if (!started) {
-                     if ($0 ~ /^[[:space:]]*$/) next
-                     started=1
-                   }
-                   lines[++m]=$0
-                 }
-                 END {
-                   while (m > 0 && lines[m] ~ /^[[:space:]]*$/) m--
-                   for (i = 1; i <= m; i++) print lines[i]
-                 }' Changelog.md > release-notes.md
+            extract_section "" > release-notes.md
           fi
           cat release-notes.md
       - name: Release

@@ -1,0 +1,63 @@
+name: Merge 7z MDK SDKs
+description: Download per-arch 7z artifacts, merge into a single 7z SDK, archive, and optionally upload to SourceForge
+
+inputs:
+  download-pattern:
+    description: Artifact name pattern to download
+    required: true
+  output-archive:
+    description: Merged output .7z filename
+    required: true
+  artifact-name:
+    description: Uploaded artifact name
+    required: true
+  artifact-path:
+    description: Uploaded artifact path(s) (defaults to output-archive)
+    required: false
+    default: ''
+  post-merge:
+    description: Optional bash commands to run after creating the merged archive
+    required: false
+    default: ''
+  sf-upload-cmd:
+    description: Optional bash commands to upload to SourceForge when SF_UPLOAD is true
+    required: false
+    default: ''
+  install-tools:
+    description: Whether to apt install sshpass and p7zip-full
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Download per-arch SDKs
+      uses: actions/download-artifact@v8
+      with:
+        pattern: ${{ inputs.download-pattern }}
+        merge-multiple: true
+
+    - name: Install tools
+      if: ${{ inputs.install-tools == 'true' }}
+      shell: bash
+      run: sudo apt install -y sshpass p7zip-full
+
+    - name: Merge SDKs
+      shell: bash
+      run: |
+        for f in *.7z; do
+          7z x -aoa "$f"
+        done
+        7z a -ssc -m0=lzma2 -mx=9 -ms=on -mf=off ${{ inputs.output-archive }} mdk-sdk
+        ${{ inputs.post-merge }}
+
+    - name: Archive SDK
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.artifact-path != '' && inputs.artifact-path || inputs.output-archive }}
+
+    - name: Upload to SourceForge
+      if: ${{ env.SF_UPLOAD == 'true' && inputs.sf-upload-cmd != '' }}
+      shell: bash
+      run: ${{ inputs.sf-upload-cmd }}
