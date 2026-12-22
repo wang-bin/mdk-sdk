@@ -573,7 +573,7 @@ jobs:
           sshpass -p ${SF_PW} scp -o StrictHostKeyChecking=no mdk-*.md5 ${SF_USER}@frs.sourceforge.net:/home/frs/project/mdk-sdk/nightly/
 
   ohos:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     env:
       TARGET_OS: ohos
       LTO_SUFFIX: -lto

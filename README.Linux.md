@@ -106,13 +106,43 @@ include($$MDK_SDK_DIR/mdk.pri)
 - Linux:
 ```cpp
     // XInitThreads(); // If using x11. before any x11 api call. some gui toolkits already call this, e.g. qt, glfw
-    SetGlobalOption("X11Display", DisplayPtr); // If using x11. Requred by VAAPI, VDPAU
+    SetGlobalOption("X11Display", DisplayPtr); // If using x11. Required by VAAPI, VDPAU; also Vulkan WSI fallback
     player.setDecoders(MediaType::Video, {"VAAPI", "VDPAU", "CUDA", "hap", "FFmpeg", "dav1d"});
 ```
 - Raspberry Pi: use [mdk-sdk-linux.tar.xz](https://sourceforge.net/projects/mdk-sdk/files/nightly/mdk-sdk-linux.tar.xz/download), delete libffmpeg.so.* to use system ffmpeg to support h264, hevc hardware decoder and 0-copy rendering
 ```cpp
     player.setDecoders(MediaType::Video, {"V4L2M2M", "FFmpeg:hwcontext=drm", "FFmpeg"});
 ```
+
+For external X11 and Wayland windows, pass the corresponding surface type. With the
+window-only API, supply `X11Display` for X11 or `wl_display*` for Wayland. Vulkan also
+accepts `wl_display` as a Wayland alias. On Wayland, pass a `wl_surface*` for Vulkan.
+
+### NVIDIA EGL on Wayland
+
+When embedding an external Wayland window, give MDK the `wl_display*` that owns
+its `wl_surface` before creating the render context. For example, `glfwplay` calls
+`SetGlobalOption("wl_display*", glfwGetWaylandDisplay())`. Using a different
+connection can cause `Proxy and queue point to different wl_displays`.
+
+On hybrid systems, use `__NV_PRIME_RENDER_OFFLOAD=1` to select NVIDIA for EGL.
+If window creation fails with `EGL_BAD_ALLOC` (`0x3003`), subsequent calls to
+`eglSwapBuffers` can report `EGL_BAD_SURFACE` (`0x300d`). Check which NVIDIA
+Wayland EGL external platform manifests are installed with
+`ls /usr/share/egl/egl_external_platform.d/*nvidia*wayland*.json`.
+
+If `09_nvidia_wayland2.json` fails and `10_nvidia_wayland.json` is installed,
+select the latter for this invocation only. Set `FILE` to a video path first.
+
+```sh
+MDK_CLOG=1 __NV_PRIME_RENDER_OFFLOAD=1 \
+  __EGL_EXTERNAL_PLATFORM_CONFIG_FILENAMES=/usr/share/egl/egl_external_platform.d/10_nvidia_wayland.json \
+  ./glfwplay -gl -platform wayland -c:v vaapi:display=drm "$FILE"
+```
+
+Check `GL_RENDERER` for the NVIDIA GPU and each plane's `0-copy` log entry for
+direct texture import. Confirm that the window displays moving video too, since
+texture import can succeed even when EGL window creation fails.
 
 ## Source code:
 - [some examples using mdk sdk](https://github.com/wang-bin/mdk-examples)
@@ -124,5 +154,6 @@ include($$MDK_SDK_DIR/mdk.pri)
 - [R3D RAW, N-RAW](https://github.com/wang-bin/mdk-r3d)
 
 
-Copyright (c) 2016-2025 WangBin(the author of QtAV) <wbsecg1 at gmail.com>
+Copyright (c) 2016-2026 WangBin(the author of QtAV) <wbsecg1 at gmail.com>
+<!-- AI participated -->
 Free for opensource softwares, non-commercial softwares, flutter, QtAV donors and contributors.

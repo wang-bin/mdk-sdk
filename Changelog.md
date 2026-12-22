@@ -1,5 +1,58 @@
 Change log:
 
+# 0.41.0
+
+- HDR:
+    - Add `Player.setMaxLuma(nits, vo_opaque)` for per-output target peak luminance in PQ, HLG and extended-range outputs, including scRGB. Can be changed during playback or when paused. 0 clears the override.
+    - Add float global option `gpu.target_peak` in nits, default 0 (automatic). Set before creating renderers. `setMaxLuma()` overrides this option.
+    - Improve tone mapping and highlight desaturation, fix black pixels, non-default `sdr.white` and Hable/ACES tone mapping for targets below SDR white.
+    - Preserve negative linear RGB and scRGB values.
+- Vulkan:
+    - 0-copy hardware decoder rendering on Android (AHardwareBuffer), OHOS (OH_NativeBuffer), Apple platforms (VideoToolbox IOSurface via MoltenVK) and Linux (VAAPI/VADRM DMA-BUF).
+    - External Vulkan rendering: set `VulkanRenderAPI.max_version`, `instance_extensions`, `device_extensions` and their counts to describe the supplied instance and device for 0-copy rendering. Enable the required extensions and features, e.g. `samplerYcbcrConversion` for external YUV sampling and `VK_EXT_queue_family_foreign` for native buffer and DMA-BUF import.
+    - For native buffer and DMA-BUF import on external Vulkan devices, provide the graphics queue family and let MDK begin/end the render pass.
+    - SDK-created Vulkan contexts now create their own instance and device. The handles in `VulkanRenderAPI` are for external rendering.
+    - The `gl.yuv_sampler` global option also controls YUV sampling in Vulkan.
+    - Fix swapchain synchronization and recreation, including when resizing, minimizing or closing a window.
+    - Fix rotation, BGRA texture upload (e.g. distorted PGS subtitles), texture readback and HDR metadata extension checks.
+    - Support more Dolby Vision Profile 7 FEL shaders on devices without shaderc.
+    - Fix X11 and Wayland window rendering.
+    - Reduce the size of builtin SPIR-V shaders.
+- Enhancement layer:
+    - Support independent alpha streams in HEIF/HEIC, requires FFmpeg with alpha stream group support (libavformat 63.14.100+). Can be disabled by decoder property `alpha=0`.
+    - Support JPEG HDR gain maps demuxed by FFmpeg with gain map stream group support. Common JPEG file extensions still use the builtin gain map parser via `image2` by default. Global option `ffmpeg.jpeg_mpf=1` allows FFmpeg to select the demuxer automatically.
+    - Fix missing EL frames after seeking or base layer parameter changes, and improve EL decoder flush and EOS handling.
+    - Fix decoding HEVC with multiple PPS when EL is enabled (mdk-sdk#378).
+- Subtitle:
+    - Fix text subtitle rotation (mdk-sdk#309). Set global option `subtitle.rotate_with_video=1` before playback to rotate text with the video.
+    - Fix bitmap subtitle duration and clearing, including after seeking.
+    - Improve bitmap subtitle lookup, reduce CPU load and memory usage.
+    - Add player property `subtitle.bitmap.cache.max`, maximum converted bitmap cues cached per track, default 4. 0 disables caching, negative means unlimited.
+- AMediaCodec:
+    - Fix dead lock with Vulkan rendering and intermittent black frames on Pixel 10 Pro (mdk-sdk#382). Also applies to FFmpeg MediaCodec.
+    - Support requesting 10-bit P010/P210 output via `format` property in ByteBuffer mode, fix stride for high bit depth frames.
+- VT: report decoder errors when draining at EOS.
+- OH video decoder: fix invalid crop and improve Surface output and frame synchronization.
+- AMediaCodec and OH video decoder: fix color range for high bit depth Surface frames.
+- VAAPI: support NVIDIA Q416 (YUV444P16LE) surfaces.
+- OpenGL:
+    - Fix CUDA/NVDEC and VAAPI 0-copy rendering to multiple outputs.
+    - Fix EGL context creation with external Wayland windows.
+- D3D12: improve native frame synchronization and support CPU fallback when 0-copy rendering fails for MFT and FFmpeg d3d12va frames.
+- MFT: fix crash and possible decoding stall when encountering an empty packet during an in-cache seek.
+- Fix potential hang in Windows API error handling.
+- Fix crash when releasing renderer resources via `setRenderAPI(nullptr)`.
+- Fix missing frame after seek when paused.
+- Fix prepare/seek near the beginning of files cut in the middle of a GOP with negative pre-roll timestamps (e.g. Gyroflow).
+- Improve FrameReader performance and avoid opening fallback decoders when stopping.
+- Reduce GPU load when redrawing unchanged frames with enhancement layers.
+- Fix native video frame conversion to host memory, fix GBR420SP pixel format layout.
+- FFmpeg:
+    - Decoder `scale` property is ignored, use `lowres` explicitly before opening a decoder if a reduced decode resolution is desired. Fix blurry video after maximizing a window, corrupted MJPEG and gdigrab capture frames.
+    - Fix stale metadata and side data accumulation when downloading hardware frames.
+    - Support d3d12va ABI changes in FFmpeg 8.1 and later.
+
+
 # 0.40.1
 
 - AMediaCodec:
