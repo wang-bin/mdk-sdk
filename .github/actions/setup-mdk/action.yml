@@ -5,6 +5,10 @@ inputs:
   clone-pat:
     description: PAT for cloning private mdk repository
     required: true
+  checkout:
+    description: Whether to checkout the mdk source repository
+    required: false
+    default: 'true'
   submodules:
     description: Submodules checkout mode
     required: false
@@ -46,6 +50,7 @@ runs:
   using: composite
   steps:
     - name: Checkout source
+      if: ${{ inputs.checkout == 'true' }}
       uses: actions/checkout@v6
       with:
         repository: ${{ github.repository_owner }}/mdk

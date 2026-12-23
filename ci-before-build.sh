@@ -42,7 +42,10 @@ elif [ `which brew` ]; then
     export HOMEBREW_NO_AUTO_UPDATE=true
     #time brew update --preinstall
     export HOMEBREW_NO_AUTO_UPDATE=1
-    pkgs="vulkan-headers dav1d md5sha1sum" # p7zip  gnu-tar
+# Intel Homebrew no longer ships bottles; upgrading preinstalled formulae rebuilds them from source.
+    export HOMEBREW_NO_INSTALL_UPGRADE=1
+    export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+    pkgs="vulkan-headers dav1d" # p7zip  gnu-tar
     #pkgs+=" cmake" # visionOS simulator requires cmake 3.28.4
     if [[ "$DEVTOOLS_CACHE_HIT" != "true" ]]; then
         pkgs+=" hudochenkov/sshpass/sshpass"
@@ -53,7 +56,11 @@ elif [ `which brew` ]; then
           pkgs+=" xquartz pulseaudio" # no more cask
         }
     fi
-    time brew install $pkgs
+    missing=
+    for p in $pkgs; do
+      brew list --formula ${p##*/} >/dev/null 2>&1 || missing+=" $p"
+    done
+    [ -n "$missing" ] && time brew install $missing
     type -a cmake
     NDK_HOST=darwin
 fi

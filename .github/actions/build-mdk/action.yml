@@ -28,6 +28,10 @@ inputs:
     description: Optional bash commands to run after ../ci-after-build.sh and before mv
     required: false
     default: ''
+  upload-artifact:
+    description: Whether to upload the packaged SDK as a GitHub Actions artifact
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -54,6 +58,7 @@ runs:
         mv ${{ inputs.archive-glob }} ${{ inputs.archive-dest }}
 
     - name: Archive SDK
+      if: ${{ inputs.upload-artifact == 'true' }}
       uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.artifact-name }}
